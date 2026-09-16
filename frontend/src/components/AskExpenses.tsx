@@ -67,13 +67,22 @@ export function AskExpensesButton({
     setError("");
   };
 
+  const resetConversation = () => {
+    if (isAsking) return;
+
+    setQuestion("");
+    setSubmittedQuestion("");
+    setAnswer("");
+    setError("");
+    setExampleIndex(0);
+    setTypedExample("");
+    setIsErasingExample(false);
+  };
+
   const closeModal = () => {
     setIsOpen(false);
     if (!isAsking) {
-      setQuestion("");
-      setSubmittedQuestion("");
-      setAnswer("");
-      setError("");
+      resetConversation();
     }
   };
 
@@ -86,6 +95,7 @@ export function AskExpensesButton({
 
     setIsAsking(true);
     setSubmittedQuestion(trimmedQuestion);
+  setQuestion("");
     setAnswer("");
     setError("");
     try {
@@ -139,14 +149,26 @@ export function AskExpensesButton({
                   Ask questions about your spending and get quick answers.
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label="Close Ask your expenses"
-                onClick={closeModal}
-                className="rounded-full bg-[#f4f3f0] p-2 text-[#777b7e] transition hover:bg-[#eeeDE9]"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-2">
+                {(submittedQuestion || answer || error) && (
+                  <button
+                    type="button"
+                    onClick={resetConversation}
+                    disabled={isAsking}
+                    className="rounded-lg px-2.5 py-2 text-[11px] font-bold text-[#777b7e] transition hover:bg-[#f4f3f0] hover:text-[#18212b] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    New conversation
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close Ask your expenses"
+                  onClick={closeModal}
+                  className="rounded-full bg-[#f4f3f0] p-2 text-[#777b7e] transition hover:bg-[#eeeDE9]"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {!isDataLoaded ? (
