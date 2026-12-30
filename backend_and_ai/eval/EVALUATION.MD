@@ -1,115 +1,67 @@
-# SnapAI — Receipt Extraction & Categorization Evaluation
+# SnapAI: Receipt Extraction and Categorization Evaluation
 
 ## Overview
 
-This document reports a systematic evaluation of SnapAI's AI extraction pipeline
-(LangGraph: image extraction → RAG-based categorization) against manually
-verified ground truth, rather than relying on informal spot-checks.
+This report evaluates SnapAI's extraction pipeline (LangGraph: image extraction, then RAG-based categorization) against manually verified ground truth.
 
-## Test Setup
+## Test setup
 
-- **9 real receipt images**, covering two distinct document types:
-  - 3 merchant subscription bills (Netflix, Google Workspace, OpenAI)
-  - 6 mobile money / bank transfer receipts (MTN Mobile Money, Commercial Bank
-    of Ethiopia, Dukascopy Bank), spanning 3 currencies (USD, ETB, RWF, EUR)
-- Ground truth (merchant, amount, currency, date, category) was manually
-  verified by inspecting each image directly.
-- Each receipt was run through the live pipeline (`run_receipt_graph`), and
-  predictions were scored against ground truth per field.
+- **9 real receipt images** in 4 currencies (USD, ETB, RWF, EUR):
+  - 6 transfer receipts (MTN Mobile Money, Commercial Bank of Ethiopia, Dukascopy Bank)
+  - 3 merchant bills (Netflix, Google Workspace, OpenAI)
+- Merchant, amount, currency, date and category were verified by inspecting each image.
+- Each receipt was run through the live pipeline (`run_receipt_graph`) and scored per field.
 - Scoring script: `eval/run_evaluation.py`. Full results: `eval/results.json`.
 
 ## Results
 
-| Field      | Accuracy |
-|------------|----------|
-| Amount     | 100%     |
-| Currency   | 100%     |
-| Date       | 89%      |
-| Category   | 78%      |
-| Merchant   | 22%      |
+| Field    | Correct | Accuracy | Transfers (6) | Merchant bills (3) |
+|----------|--------:|---------:|--------------:|-------------------:|
+| Amount   | 9/9     | 100%     | 6/6           | 3/3                |
+| Currency | 9/9     | 100%     | 6/6           | 3/3                |
+| Date     | 8/9     | 89%      | 5/6           | 3/3                |
+| Category | 7/9     | 78%      | 6/6           | 1/3                |
+| Merchant | 2/9     | 22%      | 0/6           | 2/3                |
 
 ## Findings
 
-### Amount & currency extraction is fully reliable on this test set
-Both fields scored 100% across all 9 receipts, including 3 different
-currencies (USD, ETB, RWF) and one EUR receipt. No formatting
-inconsistencies were observed after an earlier fix normalized currency
-symbols/words (e.g. `"$"`, `"Euro"`) to ISO codes at write time.
+### Amount and currency were correct on all 9 receipts
 
-### Date extraction is accurate; initial scoring undercounted it
-The first evaluation run measured 0% date accuracy. Investigation showed
-the model was returning **correct dates in inconsistent formats**
-(`"Aug 05, 2026 12:11 PM"`, `"August 1, 2026 at 4:54 PM"`) rather than the
-ISO format (`YYYY-MM-DD`) the scorer expected via exact string match. Adding
-a date-normalization step before comparison corrected this: **true date
-accuracy is 89% (8/9)**.
+This covers all 4 currencies. An earlier fix normalizes currency symbols and words (such as `"$"` and `"Euro"`) to ISO codes at write time.
 
-This distinguishes an actual extraction failure from a scoring artifact —
-an important thing to catch, since the two require completely different
-fixes (constrain the LLM's output format vs. fix the AI itself).
+### Dates were correct when visible, with one hallucination when absent
 
-**One genuine failure remains:** a receipt with no visible date returned a
-hallucinated date (`2026-08-11`) instead of `null`. This is flagged as a
-real risk — the model fabricating a plausible-looking value rather than
-correctly reporting missing information — and is prioritized for a prompt
-fix (explicit instruction: return `null`, never invent a date).
+- **Date visible (6 receipts):** 6/6 correct.
+- **No date visible (3 receipts):** 2 correctly returned an empty value. 1 returned an invented date (`2026-08-11`).
 
-### Category accuracy (78%) reveals partial RAG generalization
-Two of the two failures were on receipts outside the pipeline's original
-category design (a transfer and an OpenAI subscription):
-- A Dukascopy Bank transfer was categorized as **"Mobile Money/Bank
-  Fees"** instead of the newly-added **"Transfers"** category — a related
-  but imprecise match, suggesting the RAG retrieval is generalizing
-  sensibly even when slightly off.
-- An OpenAI subscription was categorized as **"Groceries"** — a clear
-  miss with no discernible semantic relationship, worth targeted
-  investigation (likely a retrieval or category-rule ambiguity issue).
-- A Google Workspace bill was categorized as **"Business/Work"** instead
-  of **"Subscriptions"** — arguably a defensible alternate categorization
-  rather than a true error, since the receipt is both a subscription and a
-  work expense.
+The first evaluation run scored dates at 0%. The model was returning correct dates in formats such as `"Aug 05, 2026 12:11 PM"`, while the scorer expected an exact `YYYY-MM-DD` match. Normalizing dates before comparison fixed this scoring error. The invented date is a genuine model error.
 
-### Merchant extraction (22%) reflects a consistent design ambiguity, not random failure
-Every merchant "failure" follows the same pattern: on **transfer
-receipts**, the pipeline consistently extracts the **financial
-institution's name** (e.g. "Commercial Bank of Ethiopia," "MTN Mobile
-Money," "Dukascopy Bank Sa") rather than the **transfer recipient's
-name** (e.g. "Alemu Berihun Samuel").
+### Both category errors were on subscription bills
 
-This is not noise — it is a systematic, repeatable choice the model makes
-on every transfer-type receipt in the test set. It reflects an
-unresolved product/schema question: for a peer-to-peer transfer, should
-"merchant" represent the receiving institution or the recipient? The
-current extraction behavior is internally consistent; the ground truth in
-this evaluation assumed the opposite convention. Resolving this requires
-a product decision (likely: a separate `recipient_name` field distinct
-from `merchant` for transfer-type receipts), not a model fix.
+All 6 transfers were categorized correctly. Of the 3 subscription bills, 1 was correct:
 
-One true extraction error unrelated to this ambiguity: `"Google Workspace
-Beblscar"` vs. predicted `"Google Workspace Bebliscar"` — a minor OCR-level
-character transposition on an ambiguous business name.
+- **Google Workspace** was labelled "Business/Work" instead of "Subscriptions". This is arguably defensible, because it is both a subscription and a work expense.
+- **OpenAI** was labelled "Groceries" instead of "Subscriptions". This is a clear error whose cause has not yet been identified.
 
-## Limitations of this evaluation
+### Most merchant errors come from an ambiguous field definition
 
-- Small sample size (9 receipts) — sufficient to surface real patterns but
-  not statistically robust; confidence intervals would be wide.
-- Skewed toward mobile-money/transfer receipts (6/9) versus traditional
-  merchant purchases (3/9) — merchant-purchase accuracy specifically
-  should be evaluated on a larger, more balanced set before drawing broad
-  conclusions about non-transfer receipts.
-- Single evaluator (manual ground truth verification) — no inter-rater
-  reliability check.
-- Does not yet evaluate the `confidence` field (currently unpopulated) or
-  the "ask your expenses" tool-calling/context-based Q&A feature.
+There were 7 merchant errors:
+
+- **6 transfer receipts:** the pipeline returned the financial institution, while the ground truth expected the recipient. The behaviour is consistent, but the schema does not define what "merchant" means for a transfer. For the 2 MTN receipts, the ground truth is only the placeholder "account number", so those labels also need revising.
+- **1 merchant bill:** a spelling error in the account name on the Google Workspace bill.
+
+## Limitations
+
+- Nine receipts can reveal failure patterns but cannot give reliable accuracy estimates.
+- The set is weighted towards transfers (6 of 9), and all 3 merchant bills are subscriptions. No shop purchases were tested.
+- One person verified the ground truth.
+- The `confidence` field is currently unpopulated and was not evaluated.
+- The "Ask Your Expenses" feature was not evaluated.
 
 ## Next steps
 
-1. Constrain date output to strict ISO format in the extraction schema.
-2. Add an explicit "return null, never fabricate" instruction for missing
-   fields in the extraction prompt — directly targets the one hallucination
-   case found.
-3. Resolve the merchant vs. recipient-name schema question for transfer
-   receipts.
-4. Investigate the OpenAI → "Groceries" category miss specifically.
-5. Expand the test set with more merchant-purchase receipts to validate
-   category accuracy outside the transfer-heavy sample used here.
+1. Return `null` for missing fields and never infer a date.
+2. Constrain dates to ISO format in the extraction schema.
+3. Add a `recipient_name` field, separate from `merchant`, for transfers.
+4. Investigate the subscription errors, starting with OpenAI labelled as "Groceries".
+5. Expand the test set, especially with shop purchases, and rerun old and new versions on the same receipts.
