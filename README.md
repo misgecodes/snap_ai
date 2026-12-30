@@ -276,7 +276,7 @@ Configure the Google OAuth client with the frontend origin used during developme
 ## AI Evaluation
 
 The receipt extraction and categorization pipeline has been systematically
-evaluated against manually verified ground truth. See [EVALUATION.md](.backend_and_ai/eval/EVALUATION.md).
+evaluated against manually verified ground truth. See [EVALUATION.md](.backend_and_ai/eval/EVALUATION.MD).
 for full results, including per-field accuracy, identified failure modes
 (e.g. a hallucinated date on a receipt with no visible date, and a
 merchant-vs-recipient extraction ambiguity on transfer receipts), and
